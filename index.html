@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Prabin's Engineering AI</title>
 <meta name="description" content="A personal engineering AI — coding, DSA, debugging, SDLC, system design and research. Bring your own API key." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="styles.css" />
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css" />
 </head>
@@ -20,7 +22,7 @@
       </div>
     </div>
 
-    <button id="newChatBtn" class="new-chat">+ New Chat</button>
+    <button id="newChatBtn" class="new-chat">＋ New Chat</button>
 
     <h2 class="section-title">Mode</h2>
     <nav id="modeList" class="mode-list" aria-label="Engineering modes"></nav>
@@ -40,30 +42,39 @@
         <div id="currentModeDesc" class="mode-desc">Write working code with step-by-step logic</div>
       </div>
       <div class="topbar-right">
-        <span id="providerBadge" class="badge">Groq · llama-3.3-70b-versatile</span>
+        <button id="providerBadge" class="badge" title="Open Settings">Google Gemini · gemini-2.5-flash</button>
         <button id="settingsBtn2" class="ghost-btn small">Settings</button>
       </div>
     </header>
 
     <section id="chat" class="chat" aria-live="polite">
       <div class="welcome" id="welcome">
-        <h2>Build, debug, and learn — like a pair programmer</h2>
-        <p>Pick a mode on the left, add your free Groq API key in Settings, then ask anything:</p>
+        <div class="welcome-logo">⚙️</div>
+        <h2>What are we building today?</h2>
+        <p class="welcome-sub">Pick a mode on the left, add a free API key in Settings, then ask anything — code, DSA, debugging, SDLC, system design, or a full app.</p>
         <div class="examples">
-          <button class="example-chip">Explain binary search with a dry run and Python code</button>
-          <button class="example-chip">Help me plan the SDLC for a library management system</button>
-          <button class="example-chip">Design a URL shortener — HLD and LLD</button>
-          <button class="example-chip">Why is my recursion giving a stack overflow?</button>
+          <button class="example-card"><span class="example-title">DSA &amp; Logic</span><span class="example-text">Explain binary search with a dry run and Python code</span></button>
+          <button class="example-card"><span class="example-title">SDLC Guide</span><span class="example-text">Help me plan the SDLC for a library management system</span></button>
+          <button class="example-card"><span class="example-title">System Design</span><span class="example-text">Design a URL shortener — HLD and LLD</span></button>
+          <button class="example-card"><span class="example-title">Debug</span><span class="example-text">Why is my recursion giving a stack overflow?</span></button>
         </div>
-        <p class="hint" id="keyWarning">⚠️ No API key set yet — open Settings to add one (Groq is free).</p>
+        <div class="key-callout" id="keyWarning">
+          <div>
+            <strong>One quick setup:</strong> add a free API key to start chatting. Recommended: Google Gemini — free, no card, from AI Studio.
+          </div>
+          <button type="button" id="welcomeSettingsBtn" class="primary-btn small-btn">Add API Key</button>
+        </div>
       </div>
       <div id="messages"></div>
     </section>
 
-    <form id="composer" class="composer">
-      <textarea id="input" rows="2" placeholder="Ask an engineering question…  (Shift+Enter for new line, Enter to send)"></textarea>
-      <button type="submit" id="sendBtn">Send ➤</button>
-    </form>
+    <div class="composer-wrap">
+      <form id="composer" class="composer">
+        <textarea id="input" rows="1" placeholder="Ask an engineering question…"></textarea>
+        <button type="submit" id="sendBtn" class="send-btn" title="Send" aria-label="Send">↑</button>
+      </form>
+      <p class="composer-hint">Enter to send · Shift+Enter for new line · AI can make mistakes — verify important code</p>
+    </div>
   </main>
 
   <!-- Settings panel -->
@@ -76,20 +87,22 @@
 
     <label>Provider
       <select id="provider">
-        <option value="groq">Groq (free, recommended)</option>
+        <option value="gemini">Google Gemini (free, best overall)</option>
+        <option value="groq">Groq (free, fastest)</option>
         <option value="openrouter">OpenRouter</option>
         <option value="openai">OpenAI</option>
       </select>
     </label>
+    <p class="hint provider-note">Recommended free: <strong>Gemini</strong> (strongest free model, generous limits, key from aistudio.google.com) or <strong>Groq</strong> (fastest, 1,000 req/day). One key is enough — add others later.</p>
 
     <label>API Key (stored only in this browser)
-      <input type="password" id="apiKey" placeholder="gsk_… / sk-or-… / sk-…" autocomplete="off" />
+      <input type="password" id="apiKey" placeholder="AIza… / gsk_… / sk-or-… / sk-…" autocomplete="off" />
     </label>
 
     <label>Model
-      <input type="text" id="model" placeholder="llama-3.3-70b-versatile" />
+      <input type="text" id="model" placeholder="gemini-2.5-flash" />
     </label>
-    <p class="hint">Base URL: <code id="baseUrlPreview"></code></p>
+    <p class="hint">Model names are editable — for Gemini you can type a newer Flash model name when one appears in AI Studio. Base URL: <code id="baseUrlPreview"></code></p>
 
     <h3>Your Profile (injected into every prompt)</h3>
     <label>Branch / Field
