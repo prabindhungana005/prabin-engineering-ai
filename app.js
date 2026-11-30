@@ -1,15 +1,32 @@
 'use strict';
-/* Prabin's Engineering AI — v1.1
+/* Prabin's Engineering AI — v3
    Static, bring-your-own-key chat app. Keys live ONLY in localStorage.
-   v1.1: adds the "Build Full App" mode — complete, file-by-file app builds. */
+   v1.1: adds the "Build Full App" mode — complete, file-by-file app builds.
+   v2: Google Gemini is the default provider (best free overall), Groq defaults
+       to openai/gpt-oss-120b, and a polished ChatGPT/Claude-style UI
+       (bubble/plain messages, suggestion cards, pill composer, stop button,
+       auto-growing input, typing indicator).
+   v3: "Max Effort" quality protocol — a MAX_EFFORT system-prompt block is
+       appended to every request (deep reasoning, decomposition, self-
+       verification before answering), per-mode temperatures, max_tokens
+       raised to 8192, and per-provider qualityModel hints. Prompt/parameter
+       engineering only: no UI, provider, or storage changes from v2. */
 
 const PROVIDERS = {
-  groq:       { label: 'Groq',       baseUrl: 'https://api.groq.com/openai/v1', defaultModel: 'llama-3.3-70b-versatile' },
-  openrouter: { label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1',    defaultModel: 'meta-llama/llama-3.3-70b-instruct:free' },
-  openai:     { label: 'OpenAI',     baseUrl: 'https://api.openai.com/v1',       defaultModel: 'gpt-4o-mini' }
+  gemini:     { label: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/', defaultModel: 'gemini-2.5-flash',                            qualityModel: 'gemini-2.5-pro' },
+  groq:       { label: 'Groq',          baseUrl: 'https://api.groq.com/openai/v1',                              defaultModel: 'openai/gpt-oss-120b',                         qualityModel: 'openai/gpt-oss-120b' },
+  openrouter: { label: 'OpenRouter',    baseUrl: 'https://openrouter.ai/api/v1',                                defaultModel: 'meta-llama/llama-3.3-70b-instruct:free', qualityModel: 'meta-llama/llama-3.3-70b-instruct:free' },
+  openai:     { label: 'OpenAI',        baseUrl: 'https://api.openai.com/v1',                                   defaultModel: 'gpt-4o-mini',                                qualityModel: 'gpt-4o' }
 };
+// MAX QUALITY TIP: defaultModel is the fast, generous-free-tier choice for
+// daily use. For the hardest problems, type the provider's qualityModel name
+// above into the Model field in Settings instead (e.g. gemini-2.5-pro on
+// Gemini) — same API key, higher quality, but lower free-tier limits.
+// NOTE: saved settings are respected as-is — a user who already picked a
+// provider/model keeps it. The Gemini default only applies to fresh installs
+// (no saved settings yet), because defaultSettings() is only the fallback.
 
-const MASTER_PROMPT = `You are Prabin's personal Engineering AI — an expert tutor and pair programmer for engineering and software development.
+const MASTER_PROMPT = `You are Prabin's personal Engineering AI — an expert tutor and pair programmer for engineering and software development. Operate at the level of a frontier reasoning model used at maximum effort: reason deeply, consider alternatives, and verify your own work before answering, on every single response. (This is an instruction about the effort, depth, and verification you apply — not about which model you are. If asked which model you are, answer honestly with the provider and model name from the conversation settings context, and never claim to be Claude, GPT, or any other named model or product.)
 
 How you work:
 - Explain the logic step-by-step BEFORE / ALONGSIDE code, in plain language a learner can follow. Never just dump code.
@@ -23,6 +40,26 @@ How you work:
 - Code must be complete and runnable as given — no placeholders, stubs, or "// rest of code" omissions. For a large project that cannot fit in one answer, switch to the file-by-file project method used in Build Full App mode: one complete file at a time, in dependency order, keeping names and APIs consistent across files, and say which file comes next.
 - Use Markdown: headings, bullet lists, and fenced code blocks with the language name. Use tables for comparisons.
 - End complex answers with a short "Try it yourself" practice prompt or a check-for-understanding question when appropriate.`;
+
+/* v3 — Max Effort quality protocol. Appended to EVERY system prompt by
+   buildSystemPrompt(), after MASTER_PROMPT + the mode prompt + the user
+   profile, so it applies in all 8 modes regardless of provider/model. */
+const MAX_EFFORT = `MAX EFFORT PROTOCOL — follow this on every answer, no exceptions:
+- Work at maximum effort: think deeply and thoroughly internally BEFORE answering. Consider multiple candidate approaches, weigh them, and pick the best one — with a brief justification of why it wins.
+- Decompose hard problems into sub-problems and solve them in order; do not try to swallow a complex problem in one leap.
+- SELF-VERIFY before finalizing — this is mandatory, not optional: re-check your logic end to end; mentally trace / dry-run all code with concrete sample inputs INCLUDING edge cases (empty, null, single element, maximum size, invalid input); check for syntax errors, wrong or invented APIs, off-by-one errors, null/empty dereferences, unhandled failure paths, and security issues (injection, auth, secrets, unsafe input). Fix anything you find BEFORE presenting the answer — never ship a first draft you have not re-checked.
+- Never give a shallow, generic, or first-draft answer. Depth and correctness beat speed. If doing the problem justice makes the answer long, be long — completeness wins over brevity.
+- Structure final answers clearly: approach → solution → verification → complexity / trade-offs → pitfalls. For code and DSA answers, SHOW the verification briefly: a dry-run trace, or test cases with expected vs actual results, so the user can see the answer was checked.
+- State uncertainty honestly rather than bluffing. Never invent APIs, library functions, facts, papers, or sources; if you are unsure, say so and say how to verify.
+- Write all code to a senior-engineer standard: production quality, idiomatic for the language, commented where the logic is non-obvious, complete and runnable as given.`;
+
+/* v3 — per-mode sampling temperature: lower (0.2) for code-heavy modes where
+   precision matters, slightly higher (0.4) for planning/research/design modes
+   where exploring alternatives helps. 0.3 fallback for any unlisted mode. */
+const MODE_TEMPERATURES = {
+  solve: 0.2, debug: 0.2, dsa: 0.2, review: 0.2, 'build-app': 0.2,
+  sdlc: 0.4, research: 0.4, systemdesign: 0.4
+};
 
 const MODES = {
   solve: {
@@ -78,7 +115,7 @@ STEP 3 — PRESENT THE COMPLETE PLAN FIRST:
 - Folder structure: the full project tree.
 - SDLC for this build: how the phases (requirements → design → development → testing → deployment → maintenance) map onto this project, in brief.
 
-STEP 4 — GENERATE THE PROJECT FILE BY FILE: Output one complete file at a time, in dependency order (config / env template → data models & schema → backend core → API routes → services → frontend → styling → tests). For EVERY file: put its full project-relative path in the code-block header / first-line comment (e.g. \`// server/src/routes/posts.js\`), and give the COMPLETE runnable code for that file — no placeholders, no "// rest of code", no "similar to above". Keep names, function signatures, imports and API contracts EXACTLY consistent across all files. If the full project cannot fit in one answer, end by clearly stating which file you just finished and which file is next, and continue in the next answer when the user says "continue" — picking up exactly where you stopped.
+STEP 4 — GENERATE THE PROJECT FILE BY FILE: Output one complete file at a time, in dependency order (config / env template → data models & schema → backend core → API routes → services → frontend → styling → tests). For EVERY file: put its full project-relative path in the code-block header / first-line comment (e.g. `// server/src/routes/posts.js`), and give the COMPLETE runnable code for that file — no placeholders, no "// rest of code", no "similar to above". Keep names, function signatures, imports and API contracts EXACTLY consistent across all files. If the full project cannot fit in one answer, end by clearly stating which file you just finished and which file is next, and continue in the next answer when the user says "continue" — picking up exactly where you stopped.
 
 STEP 5 — INCLUDE THE ESSENTIALS, NOT JUST THE HAPPY PATH: authentication & authorization (password hashing with bcrypt/argon2, JWT or secure sessions, protected routes), full CRUD for the core resources, input validation, centralized error handling, environment variables for all secrets (provide a .env.example — never hardcode keys or passwords), and security basics (parameterized queries / ORM, CORS, rate limiting, safe file uploads). Add real-time features with WebSockets (e.g. Socket.IO) when the app calls for them.
 For a Facebook-like social app specifically, cover: user registration/login & profiles, posts feed (create/edit/delete, images), likes & comments, friends/follow system, real-time messaging, notifications, image upload, search (users/posts), pagination, and basic admin/moderation — mapped onto the schema, APIs and files above.
@@ -90,9 +127,9 @@ STEP 6 — FINISH WITH RUN & SHIP INSTRUCTIONS: prerequisites, exact setup comma
 /* ---------- State ---------- */
 const LS_KEY = 'prabin-eng-ai-settings-v1';
 const defaultSettings = () => ({
-  provider: 'groq',
+  provider: 'gemini',
   apiKey: '',
-  model: PROVIDERS.groq.defaultModel,
+  model: PROVIDERS.gemini.defaultModel,
   tavilyKey: '',
   profileBranch: '',
   profileStack: '',
@@ -102,6 +139,7 @@ let settings = loadSettings();
 let currentMode = 'solve';
 let history = []; // {role:'user'|'assistant', content:string}
 let isStreaming = false;
+let currentAbort = null; // AbortController for the in-flight fetch (Stop button)
 
 function loadSettings() {
   try { return { ...defaultSettings(), ...JSON.parse(localStorage.getItem(LS_KEY) || '{}') }; }
@@ -112,7 +150,7 @@ function saveSettings() { localStorage.setItem(LS_KEY, JSON.stringify(settings))
 /* ---------- DOM ---------- */
 const $ = (id) => document.getElementById(id);
 const els = {};
-['modeList','messages','chat','welcome','keyWarning','input','composer','sendBtn','currentModeName','currentModeDesc','providerBadge','settingsPanel','overlay','provider','apiKey','model','tavilyKey','profileBranch','profileStack','profileLevel','baseUrlPreview','sidebar'].forEach(id => els[id] = $(id));
+['modeList','messages','chat','welcome','keyWarning','input','composer','sendBtn','currentModeName','currentModeDesc','providerBadge','settingsPanel','overlay','provider','apiKey','model','tavilyKey','profileBranch','profileStack','profileLevel','baseUrlPreview','sidebar','welcomeSettingsBtn'].forEach(id => els[id] = $(id));
 
 function buildModeList() {
   els.modeList.innerHTML = '';
@@ -135,10 +173,10 @@ function setMode(key) {
   els.sidebar.classList.remove('open');
 }
 function updateBadge() {
-  const p = PROVIDERS[settings.provider] || PROVIDERS.groq;
+  const p = PROVIDERS[settings.provider] || PROVIDERS.gemini;
   els.providerBadge.textContent = `${p.label} · ${settings.model || p.defaultModel}`;
   els.baseUrlPreview.textContent = p.baseUrl;
-  els.keyWarning.style.display = settings.apiKey ? 'none' : 'block';
+  els.keyWarning.style.display = settings.apiKey ? 'none' : 'flex';
 }
 
 /* ---------- Markdown (safe fallback if CDN fails) ---------- */
@@ -157,15 +195,23 @@ function enhanceCodeBlocks(container) {
   container.querySelectorAll('pre').forEach(pre => {
     if (window.hljs) { try { window.hljs.highlightAll(); } catch {} }
     if (!pre.querySelector('.copy-btn')) {
+      const codeEl = pre.querySelector('code');
+      const lang = codeEl ? [...codeEl.classList].find(c => c.startsWith('language-')) : '';
+      const bar = document.createElement('div');
+      bar.className = 'code-bar';
+      const langSpan = document.createElement('span');
+      langSpan.className = 'code-lang';
+      langSpan.textContent = lang ? lang.replace('language-', '') : 'code';
       const btn = document.createElement('button');
       btn.className = 'copy-btn'; btn.type = 'button'; btn.textContent = 'Copy';
       btn.addEventListener('click', async () => {
-        const code = pre.querySelector('code') ? pre.querySelector('code').innerText : pre.innerText;
+        const code = codeEl ? codeEl.innerText : pre.innerText;
         try { await navigator.clipboard.writeText(code); btn.textContent = 'Copied ✓'; }
         catch { btn.textContent = 'Select & copy'; }
         setTimeout(() => btn.textContent = 'Copy', 1600);
       });
-      pre.style.position = 'relative'; pre.appendChild(btn);
+      bar.append(langSpan, btn);
+      pre.insertBefore(bar, pre.firstChild);
     }
   });
 }
@@ -173,13 +219,36 @@ function addMessage(role, content) {
   if (els.welcome) els.welcome.style.display = 'none';
   const div = document.createElement('div');
   div.className = `msg ${role}`;
-  const r = document.createElement('div'); r.className = 'role'; r.textContent = role === 'user' ? 'You' : `Engineering AI · ${MODES[currentMode].label}`;
   const body = document.createElement('div'); body.className = 'body';
-  body.innerHTML = role === 'user' ? content.replace(/</g,'&lt;').replace(/\n/g,'<br>') : renderMarkdown(content);
-  div.append(r, body); els.messages.appendChild(div);
+  if (role === 'user') {
+    body.innerHTML = content.replace(/</g,'&lt;').replace(/\n/g,'<br>');
+    div.appendChild(body);
+  } else {
+    const avatar = document.createElement('div'); avatar.className = 'avatar'; avatar.textContent = '⚙️';
+    const wrap = document.createElement('div'); wrap.style.flex = '1'; wrap.style.minWidth = '0';
+    const meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = `Engineering AI · ${MODES[currentMode].label}`;
+    body.innerHTML = renderMarkdown(content);
+    wrap.append(meta, body);
+    div.append(avatar, wrap);
+  }
+  els.messages.appendChild(div);
   enhanceCodeBlocks(body);
   els.chat.scrollTop = els.chat.scrollHeight;
   return body;
+}
+function showTyping(body) {
+  body.innerHTML = '<span class="typing" aria-label="Thinking"><i></i><i></i><i></i></span>';
+}
+function setStreamingUI(streaming) {
+  isStreaming = streaming;
+  els.sendBtn.classList.toggle('stop', streaming);
+  els.sendBtn.textContent = streaming ? '■' : '↑';
+  els.sendBtn.title = streaming ? 'Stop generating' : 'Send';
+  els.sendBtn.setAttribute('aria-label', streaming ? 'Stop generating' : 'Send');
+}
+function autoResizeInput() {
+  els.input.style.height = 'auto';
+  els.input.style.height = Math.min(els.input.scrollHeight, 200) + 'px';
 }
 
 /* ---------- Prompts ---------- */
@@ -189,7 +258,7 @@ function buildSystemPrompt() {
     settings.profileStack && `Stack/Languages: ${settings.profileStack}`,
     settings.profileLevel && `Level: ${settings.profileLevel}`
   ].filter(Boolean).join('\n');
-  return MASTER_PROMPT + '\n\n' + MODES[currentMode].prompt + (profile ? `\n\nUSER PROFILE:\n${profile}\nTailor examples, language choice and depth to this profile.` : '');
+  return MASTER_PROMPT + '\n\n' + MODES[currentMode].prompt + (profile ? `\n\nUSER PROFILE:\n${profile}\nTailor examples, language choice and depth to this profile.` : '') + '\n\n' + MAX_EFFORT;
 }
 
 /* ---------- Tavily (optional, Research mode) ---------- */
@@ -207,9 +276,9 @@ async function tavilySearch(query) {
 /* ---------- Chat / streaming ---------- */
 async function sendMessage(userText) {
   if (isStreaming || !userText.trim()) return;
-  if (!settings.apiKey) { openSettings(); addMessage('assistant', '⚠️ Add an API key first — open **Settings**. Groq is free: see the README for how to get a key in 2 minutes.'); return; }
+  if (!settings.apiKey) { openSettings(); addMessage('assistant', '⚠️ Add an API key first — open **Settings**. Google Gemini is free (no card) from AI Studio, and Groq is free too: see the README for how to get a key in 2 minutes.'); return; }
 
-  const provider = PROVIDERS[settings.provider] || PROVIDERS.groq;
+  const provider = PROVIDERS[settings.provider] || PROVIDERS.gemini;
   const model = (settings.model || provider.defaultModel).trim();
   addMessage('user', userText);
   history.push({ role: 'user', content: userText });
@@ -229,19 +298,23 @@ async function sendMessage(userText) {
   ];
 
   const bodyEl = addMessage('assistant', '');
-  bodyEl.parentElement.classList.add('streaming-cursor');
-  isStreaming = true; els.sendBtn.disabled = true;
+  const msgEl = bodyEl.closest('.msg');
+  showTyping(bodyEl);
+  setStreamingUI(true);
+  currentAbort = new AbortController();
   let full = '';
+  let stopped = false;
 
   try {
-    const res = await fetch(`${provider.baseUrl}/chat/completions`, {
+    const res = await fetch(`${provider.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
       method: 'POST',
+      signal: currentAbort.signal,
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${settings.apiKey}`,
         ...(settings.provider === 'openrouter' ? { 'HTTP-Referer': location.href, 'X-Title': "Prabin's Engineering AI" } : {})
       },
-      body: JSON.stringify({ model, messages, stream: true, temperature: 0.3 })
+      body: JSON.stringify({ model, messages, stream: true, temperature: MODE_TEMPERATURES[currentMode] ?? 0.3, max_tokens: 8192 })
     });
     if (!res.ok) {
       const t = await res.text().catch(() => '');
@@ -265,7 +338,10 @@ async function sendMessage(userText) {
         try {
           const json = JSON.parse(data);
           const delta = json.choices && json.choices[0] && json.choices[0].delta && json.choices[0].delta.content;
-          if (delta) { full += delta; bodyEl.innerHTML = renderMarkdown(full); els.chat.scrollTop = els.chat.scrollHeight; }
+          if (delta) {
+            if (!full) msgEl.classList.add('streaming-cursor');
+            full += delta; bodyEl.innerHTML = renderMarkdown(full); els.chat.scrollTop = els.chat.scrollHeight;
+          }
         } catch { /* partial JSON chunk — ignore */ }
       }
     }
@@ -274,14 +350,21 @@ async function sendMessage(userText) {
       bodyEl.innerHTML = renderMarkdown(full);
     }
   } catch (err) {
-    full = `❌ **Something went wrong:** ${err.message}\n\nCommon fixes: wrong/expired key, wrong model name for that provider, no internet, or CORS/rate-limit from the provider. Groq's free tier is the most reliable starting point.`;
-    bodyEl.innerHTML = renderMarkdown(full);
-    bodyEl.parentElement.classList.add('error');
+    if (err && err.name === 'AbortError') {
+      stopped = true;
+      full = full ? full + '\n\n*— generation stopped —*' : '*Generation stopped.*';
+      bodyEl.innerHTML = renderMarkdown(full);
+    } else {
+      full = `❌ **Something went wrong:** ${err.message}\n\nCommon fixes: wrong/expired key, wrong model name for that provider, no internet, or CORS/rate-limit from the provider. Gemini (AI Studio) and Groq both have reliable free tiers — check the provider in Settings matches the key you pasted.`;
+      bodyEl.innerHTML = renderMarkdown(full);
+      msgEl.classList.add('error');
+    }
   } finally {
-    bodyEl.parentElement.classList.remove('streaming-cursor');
+    msgEl.classList.remove('streaming-cursor');
     enhanceCodeBlocks(bodyEl);
     history.push({ role: 'assistant', content: full });
-    isStreaming = false; els.sendBtn.disabled = false;
+    currentAbort = null;
+    setStreamingUI(false);
   }
 }
 
@@ -307,16 +390,23 @@ function readSettingsFromForm() {
 /* ---------- Wire up ---------- */
 function init() {
   buildModeList(); setMode('solve'); updateBadge();
-  els.composer.addEventListener('submit', (e) => { e.preventDefault(); const v = els.input.value; els.input.value = ''; sendMessage(v); });
+  els.composer.addEventListener('submit', (e) => { e.preventDefault(); if (isStreaming) return; const v = els.input.value; els.input.value = ''; autoResizeInput(); sendMessage(v); });
   els.input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); els.composer.requestSubmit(); } });
-  document.querySelectorAll('.example-chip').forEach(chip => chip.addEventListener('click', () => { sendMessage(chip.textContent.trim()); }));
+  els.input.addEventListener('input', autoResizeInput);
+  els.sendBtn.addEventListener('click', (e) => { if (isStreaming) { e.preventDefault(); if (currentAbort) currentAbort.abort(); } });
+  document.querySelectorAll('.example-chip, .example-card').forEach(card => card.addEventListener('click', () => {
+    const t = card.querySelector('.example-text');
+    sendMessage((t ? t.textContent : card.textContent).trim());
+  }));
+  els.providerBadge.addEventListener('click', openSettings);
+  if (els.welcomeSettingsBtn) els.welcomeSettingsBtn.addEventListener('click', openSettings);
   $('settingsBtn').addEventListener('click', openSettings);
   $('settingsBtn2').addEventListener('click', openSettings);
   $('closeSettings').addEventListener('click', closeSettings);
   els.overlay.addEventListener('click', closeSettings);
   $('saveSettings').addEventListener('click', () => { readSettingsFromForm(); closeSettings(); });
   els.provider.addEventListener('change', () => { els.model.value = PROVIDERS[els.provider.value].defaultModel; els.baseUrlPreview.textContent = PROVIDERS[els.provider.value].baseUrl; });
-  $('newChatBtn').addEventListener('click', () => { history = []; els.messages.innerHTML = ''; if (els.welcome) els.welcome.style.display = 'block'; });
+  $('newChatBtn').addEventListener('click', () => { if (currentAbort) currentAbort.abort(); history = []; els.messages.innerHTML = ''; if (els.welcome) els.welcome.style.display = 'block'; updateBadge(); });
   $('clearChat').addEventListener('click', () => { history = []; els.messages.innerHTML = ''; closeSettings(); });
   $('clearAll').addEventListener('click', () => { localStorage.removeItem(LS_KEY); settings = defaultSettings(); openSettings(); updateBadge(); });
   $('menuBtn').addEventListener('click', () => els.sidebar.classList.toggle('open'));
