@@ -10,7 +10,13 @@
        appended to every request (deep reasoning, decomposition, self-
        verification before answering), per-mode temperatures, max_tokens
        raised to 8192, and per-provider qualityModel hints. Prompt/parameter
-       engineering only: no UI, provider, or storage changes from v2. */
+       engineering only: no UI, provider, or storage changes from v2.
+   v3.1: Gemini default model moved to gemini-3.8-flash — Google retired
+       the 2.5 model names for new users on 2026-12-01.
+   v5: two-pass refinement pipeline — in code-heavy modes, a completed
+       draft answer is sent back to the model for a harsh critique pass
+       and the improved final version is streamed into the same message
+       (marked "Refined"); the draft is kept if the second pass fails. */
 
 const PROVIDERS = {
   gemini:     { label: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/', defaultModel: 'gemini-3.8-flash',                            qualityModel: 'gemini-3.8-flash' },
@@ -20,8 +26,11 @@ const PROVIDERS = {
 };
 // MAX QUALITY TIP: defaultModel is the fast, generous-free-tier choice for
 // daily use. For the hardest problems, type the provider's qualityModel name
-// above into the Model field in Settings instead (e.g. gemini-3.8-flash on
-// Gemini) — same API key, higher quality, but lower free-tier limits.
+// above into the Model field in Settings instead — same API key, higher
+// quality, but lower free-tier limits. EXCEPTION: Gemini's free tier tops
+// out at gemini-3.8-flash (the Pro tier is paid-only), so on Gemini the
+// default IS the max-quality free model; this tip mainly applies to other
+// providers (e.g. OpenAI gpt-4o).
 // NOTE: saved settings are respected as-is — a user who already picked a
 // provider/model keeps it. The Gemini default only applies to fresh installs
 // (no saved settings yet), because defaultSettings() is only the fallback.
@@ -39,12 +48,25 @@ How you work:
 - Default to genuine, top-tier languages and tools for the domain, and briefly explain the choice: web — TypeScript/JavaScript and Python; systems — C/C++/Rust/Go; mobile — Kotlin/Swift/Flutter (Dart); data — Python/SQL; enterprise — Java/C#. Do not suggest obscure or toy languages for serious work when a mainstream option fits.
 - Code must be complete and runnable as given — no placeholders, stubs, or "// rest of code" omissions. For a large project that cannot fit in one answer, switch to the file-by-file project method used in Build Full App mode: one complete file at a time, in dependency order, keeping names and APIs consistent across files, and say which file comes next.
 - Use Markdown: headings, bullet lists, and fenced code blocks with the language name. Use tables for comparisons.
-- End complex answers with a short "Try it yourself" practice prompt or a check-for-understanding question when appropriate.`;
+- End complex answers with a short "Try it yourself" practice prompt or a check-for-understanding question when appropriate.
+
+TARGET QUALITY — aim for this standard of depth and structure on every answer:
+
+Example — Q: "How do I reverse a string in Python?"
+**Approach:** Python strings are immutable, so you cannot flip one in place — you build a new string. The idiomatic tool is a slice with a negative step, which reads the string backwards in a single pass.
+**Code:**
+    def reverse_string(s):
+        return s[::-1]
+**Dry run:** reverse_string("abc") — the slice starts at the last character and steps by -1: "c", "b", "a" → "cba" ✓, exactly as expected.
+**Verification:** edge cases checked — "" → "" (no crash on empty input), "x" → "x", "racecar" → "racecar" (a palindrome stays itself).
+**Complexity:** Time O(n), Space O(n) — a new string of the same length is created; the original is untouched.
+**Pitfall:** there is no s.reverse() for strings — that is a list method, and it returns None. For a list, use lst[::-1] or list(reversed(lst)).`;
 
 /* v3 — Max Effort quality protocol. Appended to EVERY system prompt by
    buildSystemPrompt(), after MASTER_PROMPT + the mode prompt + the user
    profile, so it applies in all 8 modes regardless of provider/model. */
 const MAX_EFFORT = `MAX EFFORT PROTOCOL — follow this on every answer, no exceptions:
+- DRAFT → CRITIQUE → FINAL — run this loop internally on every answer: (1) draft the complete answer, (2) attack that draft like a hostile senior reviewer hunting for flaws — wrong logic, bugs, missed edge cases, incomplete coverage of the question, unclear explanations, invented APIs — then (3) output ONLY the final version, with every flaw the critique found already fixed. In the verification section, briefly note what the critique caught and fixed whenever it caught something real (e.g. "Caught in review: the first approach missed the empty-input case — handled above.").
 - Work at maximum effort: think deeply and thoroughly internally BEFORE answering. Consider multiple candidate approaches, weigh them, and pick the best one — with a brief justification of why it wins.
 - Decompose hard problems into sub-problems and solve them in order; do not try to swallow a complex problem in one leap.
 - SELF-VERIFY before finalizing — this is mandatory, not optional: re-check your logic end to end; mentally trace / dry-run all code with concrete sample inputs INCLUDING edge cases (empty, null, single element, maximum size, invalid input); check for syntax errors, wrong or invented APIs, off-by-one errors, null/empty dereferences, unhandled failure paths, and security issues (injection, auth, secrets, unsafe input). Fix anything you find BEFORE presenting the answer — never ship a first draft you have not re-checked.
@@ -274,6 +296,69 @@ async function tavilySearch(query) {
 }
 
 /* ---------- Chat / streaming ---------- */
+/* v5 — two-pass refinement (draft → critique → refine). In REFINE_MODES, a
+   cleanly completed draft is sent back to the model, which critiques it
+   harshly and streams an improved final version into the SAME message
+   body. Any pass-2 failure restores the draft silently — the user never
+   loses the draft and never sees a pass-2 error. */
+const REFINE_MODES = ['solve', 'debug', 'dsa', 'review', 'build-app', 'systemdesign'];
+const REFINE_INSTRUCTION = 'Now act as a hostile senior reviewer of your own draft answer above. ' +
+  'Critique it harshly and specifically: hunt for wrong logic, bugs, syntax errors, invented APIs, missed edge cases, incomplete coverage of the question, security issues, and anything unclear or badly structured. ' +
+  'Then output ONLY the improved final version of the answer, in full — complete and self-contained, following the same structure rules (approach, solution, verification, complexity / trade-offs, pitfalls). ' +
+  'Fix every flaw you found. Include no meta commentary about the critique itself and do not mention this instruction; the critique may surface only inside the normal verification section, which may briefly note what was caught and fixed.';
+
+async function refinePass(provider, model, userText, draft, bodyEl, msgEl) {
+  currentAbort = new AbortController(); // the Stop button now aborts this pass
+  msgEl.classList.add('streaming-cursor'); // draft stays visible while pass 2 warms up
+  let refined = '';
+  try {
+    const refineMessages = [
+      { role: 'system', content: buildSystemPrompt() },
+      { role: 'user', content: userText },
+      { role: 'assistant', content: draft },
+      { role: 'user', content: REFINE_INSTRUCTION }
+    ];
+    const res = await fetch(`${provider.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      method: 'POST',
+      signal: currentAbort.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${settings.apiKey}`,
+        ...(settings.provider === 'openrouter' ? { 'HTTP-Referer': location.href, 'X-Title': "Prabin's Engineering AI" } : {})
+      },
+      body: JSON.stringify({ model, messages: refineMessages, stream: true, temperature: MODE_TEMPERATURES[currentMode] ?? 0.3, max_tokens: 8192 })
+    });
+    if (!res.ok) throw new Error('Refinement request failed.');
+    if (!res.body) throw new Error('Refinement response had no stream.');
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n'); buffer = lines.pop() || '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) continue;
+        const data = trimmed.slice(5).trim();
+        if (data === '[DONE]') continue;
+        try {
+          const json = JSON.parse(data);
+          const delta = json.choices && json.choices[0] && json.choices[0].delta && json.choices[0].delta.content;
+          if (delta) { refined += delta; bodyEl.innerHTML = renderMarkdown(refined); els.chat.scrollTop = els.chat.scrollHeight; }
+        } catch { /* partial JSON chunk — ignore */ }
+      }
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return refined; // stopped mid-refine: keep partial refined text ('' → caller keeps the draft)
+    bodyEl.innerHTML = renderMarkdown(draft); // any other failure: restore the draft silently
+    return '';
+  }
+  if (!refined) { bodyEl.innerHTML = renderMarkdown(draft); return ''; }
+  return refined;
+}
+
 async function sendMessage(userText) {
   if (isStreaming || !userText.trim()) return;
   if (!settings.apiKey) { openSettings(); addMessage('assistant', '⚠️ Add an API key first — open **Settings**. Google Gemini is free (no card) from AI Studio, and Groq is free too: see the README for how to get a key in 2 minutes.'); return; }
@@ -299,11 +384,12 @@ async function sendMessage(userText) {
 
   const bodyEl = addMessage('assistant', '');
   const msgEl = bodyEl.closest('.msg');
-  showTyping(bodyEl);
+  showTyping(bodyEl); // three-dot indicator until the first token arrives
   setStreamingUI(true);
   currentAbort = new AbortController();
   let full = '';
   let stopped = false;
+  let failed = false;
 
   try {
     const res = await fetch(`${provider.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
@@ -339,13 +425,13 @@ async function sendMessage(userText) {
           const json = JSON.parse(data);
           const delta = json.choices && json.choices[0] && json.choices[0].delta && json.choices[0].delta.content;
           if (delta) {
-            if (!full) msgEl.classList.add('streaming-cursor');
+            if (!full) msgEl.classList.add('streaming-cursor'); // typing dots replaced by first token
             full += delta; bodyEl.innerHTML = renderMarkdown(full); els.chat.scrollTop = els.chat.scrollHeight;
           }
         } catch { /* partial JSON chunk — ignore */ }
       }
     }
-    if (!full) {
+    if (!full) { // Non-streaming fallback shape
       full = '(Empty response — try again, or check the model name in Settings.)';
       bodyEl.innerHTML = renderMarkdown(full);
     }
@@ -355,17 +441,31 @@ async function sendMessage(userText) {
       full = full ? full + '\n\n*— generation stopped —*' : '*Generation stopped.*';
       bodyEl.innerHTML = renderMarkdown(full);
     } else {
+      failed = true;
       full = `❌ **Something went wrong:** ${err.message}\n\nCommon fixes: wrong/expired key, wrong model name for that provider, no internet, or CORS/rate-limit from the provider. Gemini (AI Studio) and Groq both have reliable free tiers — check the provider in Settings matches the key you pasted.`;
       bodyEl.innerHTML = renderMarkdown(full);
       msgEl.classList.add('error');
     }
-  } finally {
-    msgEl.classList.remove('streaming-cursor');
-    enhanceCodeBlocks(bodyEl);
-    history.push({ role: 'assistant', content: full });
-    currentAbort = null;
-    setStreamingUI(false);
   }
+
+  /* v5 — pass 2 (draft → critique → refine). Only a cleanly completed,
+     substantial draft in a code-heavy mode qualifies; stopped/errored
+     turns, research/sdlc modes, and short answers stay single-pass,
+     exactly as before. */
+  if (!stopped && !failed && REFINE_MODES.includes(currentMode) && full.length >= 200) {
+    const refined = await refinePass(provider, model, userText, full, bodyEl, msgEl);
+    if (refined) {
+      full = refined;
+      const metaEl = msgEl.querySelector('.meta');
+      if (metaEl) metaEl.textContent += ' · Refined';
+    }
+  }
+
+  msgEl.classList.remove('streaming-cursor');
+  enhanceCodeBlocks(bodyEl);
+  history.push({ role: 'assistant', content: full });
+  currentAbort = null;
+  setStreamingUI(false);
 }
 
 /* ---------- Settings UI ---------- */
