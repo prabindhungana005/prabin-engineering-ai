@@ -13,14 +13,14 @@
        engineering only: no UI, provider, or storage changes from v2. */
 
 const PROVIDERS = {
-  gemini:     { label: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/', defaultModel: 'gemini-2.5-flash',                            qualityModel: 'gemini-2.5-pro' },
+  gemini:     { label: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/', defaultModel: 'gemini-3.8-flash',                            qualityModel: 'gemini-3.8-flash' },
   groq:       { label: 'Groq',          baseUrl: 'https://api.groq.com/openai/v1',                              defaultModel: 'openai/gpt-oss-120b',                         qualityModel: 'openai/gpt-oss-120b' },
   openrouter: { label: 'OpenRouter',    baseUrl: 'https://openrouter.ai/api/v1',                                defaultModel: 'meta-llama/llama-3.3-70b-instruct:free', qualityModel: 'meta-llama/llama-3.3-70b-instruct:free' },
   openai:     { label: 'OpenAI',        baseUrl: 'https://api.openai.com/v1',                                   defaultModel: 'gpt-4o-mini',                                qualityModel: 'gpt-4o' }
 };
 // MAX QUALITY TIP: defaultModel is the fast, generous-free-tier choice for
 // daily use. For the hardest problems, type the provider's qualityModel name
-// above into the Model field in Settings instead (e.g. gemini-2.5-pro on
+// above into the Model field in Settings instead (e.g. gemini-3.8-flash on
 // Gemini) — same API key, higher quality, but lower free-tier limits.
 // NOTE: saved settings are respected as-is — a user who already picked a
 // provider/model keeps it. The Gemini default only applies to fresh installs
