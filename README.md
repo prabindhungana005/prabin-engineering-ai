@@ -40,7 +40,7 @@ Then: **Settings → paste API key → Save → ask a question.**
 1. Go to https://aistudio.google.com and sign in with a Google account.
 2. Click **Get API key → Create API key**, and copy the key.
 3. In this app: **Settings → Provider: Google Gemini → paste key → Save.**
-   Default model: `gemini-2.5-flash` (editable — you can type a newer Flash model name when one appears in AI Studio). For maximum quality on a hard problem, type `gemini-2.5-pro` in the Model field instead — same key, stronger reasoning, but lower free-tier limits.
+   Default model: `gemini-3.8-flash` (editable — you can type a newer Flash model name when one appears in AI Studio). Note: the 2.5 model names were retired for new accounts on Dec 1, 2026 — if you ever see a 404 error naming gemini-2.5-flash, just set the Model field to `gemini-3.8-flash`. Gemini's Pro tier is paid-only, so 3.8 Flash is the strongest free model.
    Free-tier limits are shown in AI Studio for your account. Note: on the free tier, Google may use your data to improve its products — don't paste secrets or private code you wouldn't share.
 
 **Fast alternative — Groq (free, fastest responses):**
@@ -105,11 +105,13 @@ LICENSE      # MIT
 
 ## Version
 
+**v3.1 — Gemini model-name fix:** Google retired the 2.5 model names for new users on Dec 1, 2026 (requests to them return 404), so the Gemini default — and its max-quality free option — moved from `gemini-2.5-flash` to **`gemini-3.8-flash`**. Gemini's Pro tier is paid-only, so 3.8 Flash is both the default and the strongest free Gemini model. No other changes.
+
 **v3 — "Max Effort" quality engineering** — prompt/parameter engineering only (same UI, providers, and storage as v2):
 
 - **Max Effort protocol:** every request now carries a quality protocol that instructs the model to reason deeply before answering, consider multiple approaches and justify the pick, decompose hard problems, and **self-verify before finalizing** — mentally dry-running code with edge cases, checking for syntax errors, wrong APIs, off-by-one and security issues, and fixing anything found before presenting. Answers follow a clear structure (approach → solution → verification → complexity/trade-offs → pitfalls) and show the verification briefly for code/DSA answers.
 - **Tuned generation parameters:** `max_tokens` raised to 8192 so long, complete answers aren't cut off; per-mode temperature — 0.2 for code-heavy modes (Solve, Debug, DSA, Review, Build Full App), 0.4 for planning/research/design modes (SDLC, Research, System Design).
-- **Best-free-model guidance:** for daily use, the defaults are the best free choices — **Gemini `gemini-2.5-flash`** (fast, generous free tier) and **Groq `openai/gpt-oss-120b`** (best when raw speed matters). For **maximum quality on a hard problem**, open Settings and type the provider's quality model name instead — e.g. **`gemini-2.5-pro`** on Gemini — same API key, noticeably stronger reasoning, but its free-tier limits are lower, so save it for the hard ones. Note this is about effort and verification applied to whichever model you choose — the app never claims to be a different model than the one in your Settings.
+- **Best-free-model guidance:** for daily use, the defaults are the best free choices — **Gemini `gemini-3.8-flash`** (fast, generous free tier) and **Groq `openai/gpt-oss-120b`** (best when raw speed matters). On Gemini, `gemini-3.8-flash` is also the **max-quality free option** — the Pro tier is paid-only, so there is no stronger free Gemini model to switch to. On other providers, for **maximum quality on a hard problem**, open Settings and type the provider's quality model name instead (e.g. OpenAI's `gpt-4o`) — same API key, stronger reasoning, but lower limits, so save it for the hard ones. Note this is about effort and verification applied to whichever model you choose — the app never claims to be a different model than the one in your Settings.
 
 v2 added Google Gemini as the default provider (best free overall), updated Groq's default model to `openai/gpt-oss-120b`, and a full UI/UX polish (ChatGPT/Claude-style layout, suggestion cards, pill composer with Stop button, typing indicator). v1.1 added the Build Full App mode (8 modes total).
 
