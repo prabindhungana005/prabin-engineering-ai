@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Prabin's Engineering AI</title>
+<meta name="description" content="A personal engineering AI — coding, DSA, debugging, SDLC, system design and research. Bring your own API key." />
+<link rel="stylesheet" href="styles.css" />
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css" />
+</head>
+<body>
+<div class="app">
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="logo">⚙️</div>
+      <div>
+        <h1>Engineering AI</h1>
+        <p>by Prabin</p>
+      </div>
+    </div>
+
+    <button id="newChatBtn" class="new-chat">+ New Chat</button>
+
+    <h2 class="section-title">Mode</h2>
+    <nav id="modeList" class="mode-list" aria-label="Engineering modes"></nav>
+
+    <div class="sidebar-footer">
+      <button id="settingsBtn" class="ghost-btn">⚙️ Settings &amp; API Key</button>
+      <p class="hint">Your key stays in your browser only. No backend, no tracking.</p>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main class="main">
+    <header class="topbar">
+      <button id="menuBtn" class="icon-btn" aria-label="Toggle sidebar">☰</button>
+      <div>
+        <div id="currentModeName" class="mode-name">Solve / Code</div>
+        <div id="currentModeDesc" class="mode-desc">Write working code with step-by-step logic</div>
+      </div>
+      <div class="topbar-right">
+        <span id="providerBadge" class="badge">Groq · llama-3.3-70b-versatile</span>
+        <button id="settingsBtn2" class="ghost-btn small">Settings</button>
+      </div>
+    </header>
+
+    <section id="chat" class="chat" aria-live="polite">
+      <div class="welcome" id="welcome">
+        <h2>Build, debug, and learn — like a pair programmer</h2>
+        <p>Pick a mode on the left, add your free Groq API key in Settings, then ask anything:</p>
+        <div class="examples">
+          <button class="example-chip">Explain binary search with a dry run and Python code</button>
+          <button class="example-chip">Help me plan the SDLC for a library management system</button>
+          <button class="example-chip">Design a URL shortener — HLD and LLD</button>
+          <button class="example-chip">Why is my recursion giving a stack overflow?</button>
+        </div>
+        <p class="hint" id="keyWarning">⚠️ No API key set yet — open Settings to add one (Groq is free).</p>
+      </div>
+      <div id="messages"></div>
+    </section>
+
+    <form id="composer" class="composer">
+      <textarea id="input" rows="2" placeholder="Ask an engineering question…  (Shift+Enter for new line, Enter to send)"></textarea>
+      <button type="submit" id="sendBtn">Send ➤</button>
+    </form>
+  </main>
+
+  <!-- Settings panel -->
+  <div class="overlay" id="overlay" hidden></div>
+  <aside class="settings" id="settingsPanel" hidden aria-label="Settings">
+    <div class="settings-head">
+      <h2>Settings</h2>
+      <button id="closeSettings" class="icon-btn" aria-label="Close settings">✕</button>
+    </div>
+
+    <label>Provider
+      <select id="provider">
+        <option value="groq">Groq (free, recommended)</option>
+        <option value="openrouter">OpenRouter</option>
+        <option value="openai">OpenAI</option>
+      </select>
+    </label>
+
+    <label>API Key (stored only in this browser)
+      <input type="password" id="apiKey" placeholder="gsk_… / sk-or-… / sk-…" autocomplete="off" />
+    </label>
+
+    <label>Model
+      <input type="text" id="model" placeholder="llama-3.3-70b-versatile" />
+    </label>
+    <p class="hint">Base URL: <code id="baseUrlPreview"></code></p>
+
+    <h3>Your Profile (injected into every prompt)</h3>
+    <label>Branch / Field
+      <input type="text" id="profileBranch" placeholder="e.g. Computer Engineering" />
+    </label>
+    <label>Stack / Languages
+      <input type="text" id="profileStack" placeholder="e.g. Python, C++, JavaScript, React" />
+    </label>
+    <label>Level
+      <select id="profileLevel">
+        <option value="">Not set</option>
+        <option>Beginner</option>
+        <option>Intermediate</option>
+        <option>Advanced</option>
+        <option>Student</option>
+        <option>Professional</option>
+      </select>
+    </label>
+
+    <h3>Research (optional)</h3>
+    <label>Tavily API Key — for live web search in Research mode
+      <input type="password" id="tavilyKey" placeholder="tvly-…" autocomplete="off" />
+    </label>
+    <p class="hint">Without Tavily, Research mode uses the model's own knowledge and will say so honestly.</p>
+
+    <div class="settings-actions">
+      <button id="saveSettings" class="primary-btn">Save Settings</button>
+      <button id="clearChat" class="ghost-btn">Clear Chat</button>
+      <button id="clearAll" class="danger-btn">Clear Key &amp; Data</button>
+    </div>
+    <p class="hint">Security: keys are saved in <code>localStorage</code> on this device only. Never commit a key to GitHub. See README.</p>
+  </aside>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
