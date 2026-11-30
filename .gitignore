@@ -1,0 +1,15 @@
+# Never commit secrets
+.env
+.env.*
+*.key
+secrets.*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs / temp
+*.log
+tmp/
