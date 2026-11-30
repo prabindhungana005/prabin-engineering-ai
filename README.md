@@ -15,11 +15,12 @@ My own AI with my own interface — focused on engineering & software problems: 
   6. **System Design** — HLD/LLD, APIs, DB choice, scaling, trade-offs
   7. **Code Review** — senior-engineer style review: must-fix / should-fix / nice-to-have
   8. **Build Full App** — builds complete apps (e.g. a Facebook-like social app) file by file: chooses a top-tier stack (TypeScript/React/Node, Python, Java, Go, etc.), plans architecture + DB schema + APIs, then generates complete runnable code for every file, with setup/run/deploy instructions
-- **Providers (OpenAI-compatible):** Groq (default, free tier), OpenRouter, OpenAI — switch in Settings, model name is editable
+- **Providers (OpenAI-compatible):** Google Gemini (default — best free overall, via AI Studio), Groq (free, fastest), OpenRouter, OpenAI — switch in Settings, model name is editable
 - **Streaming answers** via fetch + Server-Sent Events
 - **Markdown + syntax highlighting** (marked + highlight.js via CDN) with copy buttons on code blocks, and a safe plain-text fallback if a CDN fails
 - **Your profile** (branch, stack/languages, level) in Settings is injected into every system prompt
-- Clean dark UI, responsive (sidebar collapses on mobile)
+- **Polished v2 UI** — ChatGPT/Claude-style: centered chat column, user bubbles + plain assistant answers with avatar, welcome suggestion cards, pill composer with auto-growing input and a Stop button while streaming, typing indicator, code-block header bars with copy buttons. Clean dark theme, responsive (sidebar becomes a drawer on mobile)
+- **Max Effort quality protocol (v3)** — every answer is produced under a self-verification protocol (deep reasoning, multiple approaches, dry-run checks with edge cases before finalizing), with per-mode temperature tuning and an 8192-token output budget. See the Version section below
 
 ## Quick start (local)
 
@@ -32,14 +33,24 @@ python3 -m http.server 8000
 
 Then: **Settings → paste API key → Save → ask a question.**
 
-## Get a free Groq API key (2 minutes)
+## Get a free API key (2 minutes)
+
+**Recommended — Google Gemini (best free overall, no card needed):**
+
+1. Go to https://aistudio.google.com and sign in with a Google account.
+2. Click **Get API key → Create API key**, and copy the key.
+3. In this app: **Settings → Provider: Google Gemini → paste key → Save.**
+   Default model: `gemini-2.5-flash` (editable — you can type a newer Flash model name when one appears in AI Studio). For maximum quality on a hard problem, type `gemini-2.5-pro` in the Model field instead — same key, stronger reasoning, but lower free-tier limits.
+   Free-tier limits are shown in AI Studio for your account. Note: on the free tier, Google may use your data to improve its products — don't paste secrets or private code you wouldn't share.
+
+**Fast alternative — Groq (free, fastest responses):**
 
 1. Go to https://console.groq.com and sign up / sign in.
 2. Open **API Keys → Create API Key**, name it anything, and copy the key (starts with `gsk_`).
 3. In this app: **Settings → Provider: Groq → paste key → Save.**
-   Default model: `llama-3.3-70b-versatile`.
+   Default model: `openai/gpt-oss-120b`. Free tier is roughly 1,000 requests/day and 200K tokens/day (check Groq's console for current limits).
 
-Alternatives: OpenRouter (https://openrouter.ai — some models are free) or OpenAI (https://platform.openai.com — paid).
+One key is enough to use the app — add others later if you want. Other options: OpenRouter (https://openrouter.ai — some models are free) or OpenAI (https://platform.openai.com — paid).
 
 Optional — live research: get a Tavily key at https://tavily.com and paste it in Settings under *Research*.
 
@@ -53,7 +64,7 @@ Optional — live research: get a Tavily key at https://tavily.com and paste it 
 cd prabin-engineering-ai
 git init
 git add index.html styles.css app.js README.md LICENSE .gitignore
-git commit -m "Engineering AI v1"
+git commit -m "Engineering AI v3"
 git branch -M main
 git remote add origin https://github.com/<YOUR-USERNAME>/prabin-engineering-ai.git
 git push -u origin main
@@ -70,13 +81,14 @@ git push -u origin main
 - **Never commit an API key.** Keys belong only in the Settings panel (browser localStorage). `.gitignore` excludes `.env` files — keep it that way.
 - Anyone who can use your unlocked browser/device can read a key stored in localStorage. Use the **Clear Key & Data** button in Settings on shared computers.
 - Prefer a free / low-limit key for a public Pages site, and rotate it if you ever suspect it leaked.
-- Because calls go browser → provider directly, provider CORS / rate limits apply. Groq's free tier works well for this setup.
+- Because calls go browser → provider directly, provider CORS / rate limits apply. Gemini's and Groq's free tiers both work well for this setup.
 
 ## Customize the prompts
 
 All prompts live in `app.js`:
 - `MASTER_PROMPT` — the tutor / pair-programmer behaviour for every mode
 - `MODES` — one `prompt` per mode; edit wording, add a mode by copying an entry (it appears in the sidebar automatically)
+- `MAX_EFFORT` — the v3 quality protocol appended to every system prompt (deep reasoning + mandatory self-verification); `MODE_TEMPERATURES` holds the per-mode temperature map
 
 No build step — edit, commit, push, Pages redeploys.
 
@@ -91,7 +103,17 @@ LICENSE      # MIT
 .gitignore
 ```
 
-## Roadmap (v2 ideas)
+## Version
+
+**v3 — "Max Effort" quality engineering** — prompt/parameter engineering only (same UI, providers, and storage as v2):
+
+- **Max Effort protocol:** every request now carries a quality protocol that instructs the model to reason deeply before answering, consider multiple approaches and justify the pick, decompose hard problems, and **self-verify before finalizing** — mentally dry-running code with edge cases, checking for syntax errors, wrong APIs, off-by-one and security issues, and fixing anything found before presenting. Answers follow a clear structure (approach → solution → verification → complexity/trade-offs → pitfalls) and show the verification briefly for code/DSA answers.
+- **Tuned generation parameters:** `max_tokens` raised to 8192 so long, complete answers aren't cut off; per-mode temperature — 0.2 for code-heavy modes (Solve, Debug, DSA, Review, Build Full App), 0.4 for planning/research/design modes (SDLC, Research, System Design).
+- **Best-free-model guidance:** for daily use, the defaults are the best free choices — **Gemini `gemini-2.5-flash`** (fast, generous free tier) and **Groq `openai/gpt-oss-120b`** (best when raw speed matters). For **maximum quality on a hard problem**, open Settings and type the provider's quality model name instead — e.g. **`gemini-2.5-pro`** on Gemini — same API key, noticeably stronger reasoning, but its free-tier limits are lower, so save it for the hard ones. Note this is about effort and verification applied to whichever model you choose — the app never claims to be a different model than the one in your Settings.
+
+v2 added Google Gemini as the default provider (best free overall), updated Groq's default model to `openai/gpt-oss-120b`, and a full UI/UX polish (ChatGPT/Claude-style layout, suggestion cards, pill composer with Stop button, typing indicator). v1.1 added the Build Full App mode (8 modes total).
+
+## Roadmap (v4 ideas)
 
 - Optional backend proxy (Cloudflare Worker / Vercel function) to hide keys and add rate limiting
 - Real web search in all modes (not just Research), with citations
